@@ -1,7 +1,11 @@
 package com.band10nav.app
 
+import android.content.Intent
 import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 
 class MapsNotificationListener : NotificationListenerService() {
 
@@ -12,6 +16,10 @@ class MapsNotificationListener : NotificationListenerService() {
         )
         private const val MIN_INTERVAL_MS = 4_000L
         private const val PERIODIC_INTERVAL_MS = 10_000L
+
+        @Volatile
+        var isConnected: Boolean = false
+            private set
     }
 
     private var lastManeuverKey: String = ""
@@ -19,13 +27,49 @@ class MapsNotificationListener : NotificationListenerService() {
     private var lastBucket: Int = -1
     private var lastPayload: String = ""
 
+    override fun onListenerConnected() {
+        super.onListenerConnected()
+        isConnected = true
+        logDebug("Listener terhubung ke Android. Memeriksa navigasi aktif...")
+        notifyUi()
+
+        // Cek kalau Google Maps / Waze sudah sedang jalan sebelum service terhubung
+        try {
+            activeNotifications?.forEach { sbn ->
+                if (sbn.packageName in SUPPORTED_PACKAGES) {
+                    handleNotification(sbn)
+                }
+            }
+        } catch (_: Throwable) {
+        }
+    }
+
+    override fun onListenerDisconnected() {
+        super.onListenerDisconnected()
+        isConnected = false
+        logDebug("Listener terputus dari Android.")
+        notifyUi()
+    }
+
     override fun onNotificationPosted(sbn: StatusBarNotification?) {
         if (sbn == null) return
         if (sbn.packageName !in SUPPORTED_PACKAGES) return
-        if (!NavPrefs.isEnabled(this)) return
+        handleNotification(sbn)
+    }
 
-        val extras = sbn.notification?.extras ?: return
-        val parsed = DirectionParser.parse(extras) ?: return
+    private fun handleNotification(sbn: StatusBarNotification) {
+        val notification = sbn.notification ?: return
+
+        if (!NavPrefs.isEnabled(this)) {
+            logDebug("Maps terdeteksi (${sbn.packageName}), tapi saklar Band10 Nav sedang OFF.")
+            return
+        }
+
+        val parsed = DirectionParser.parse(this, sbn.packageName, notification)
+        if (parsed == null) {
+            logDebug("Maps terdeteksi (${sbn.packageName}), tapi teks navigasi kosong/non-navigasi.")
+            return
+        }
 
         val now = System.currentTimeMillis()
         val payload = "${parsed.title}|${parsed.body}"
@@ -40,8 +84,10 @@ class MapsNotificationListener : NotificationListenerService() {
 
         val shouldSend = if (smartMode) {
             when {
+                lastSentTimeMs == 0L -> true
                 maneuverChanged -> true
                 bucketChanged && (now - lastSentTimeMs) >= MIN_INTERVAL_MS -> true
+                (now - lastSentTimeMs) >= 25_000L -> true
                 else -> false
             }
         } else {
@@ -55,7 +101,12 @@ class MapsNotificationListener : NotificationListenerService() {
                 lastSentTimeMs = now
                 lastBucket = bucket
                 lastPayload = payload
+                logDebug("Terkirim dari Maps: ${parsed.rawSummary}")
+            } else {
+                logDebug("Gagal kirim: Izin POST_NOTIFICATIONS belum aktif.")
             }
+        } else {
+            logDebug("Ditahan (hemat getar): ${parsed.rawSummary}")
         }
     }
 
@@ -65,14 +116,12 @@ class MapsNotificationListener : NotificationListenerService() {
             lastManeuverKey = ""
             lastBucket = -1
             lastPayload = ""
+            lastSentTimeMs = 0L
             BandNotifier.clear(this)
+            logDebug("Navigasi Maps selesai.")
         }
     }
 
-    /**
-     * Mengelompokkan jarak agar Band 10 bergetar hanya di titik penting sebelum belok:
-     * <= 50m, <= 100m, <= 200m, <= 500m, <= 1000m.
-     */
     private fun distanceBucket(meters: Int): Int {
         if (meters < 0) return -1
         return when {
@@ -83,5 +132,15 @@ class MapsNotificationListener : NotificationListenerService() {
             meters <= 1000 -> 1000
             else -> 2000
         }
+    }
+
+    private fun logDebug(message: String) {
+        val time = SimpleDateFormat("HH:mm:ss", Locale.getDefault()).format(Date())
+        NavPrefs.saveLastDebug(this, "[$time] $message")
+        notifyUi()
+    }
+
+    private fun notifyUi() {
+        sendBroadcast(Intent(NavPrefs.ACTION_NAV_UPDATED).setPackage(packageName))
     }
 }
