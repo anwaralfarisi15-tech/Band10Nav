@@ -7,6 +7,8 @@ import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.media.AudioAttributes
+import android.media.RingtoneManager
 import android.os.Build
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
@@ -14,23 +16,38 @@ import androidx.core.content.ContextCompat
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import java.util.concurrent.atomic.AtomicInteger
 
 object BandNotifier {
-    const val CHANNEL_ID = "band10_nav_channel"
-    private const val NAV_NOTIFICATION_ID = 1010
+    private const val OLD_CHANNEL_ID = "band10_nav_channel"
+    const val CHANNEL_ID = "band10_nav_alerts_v2"
+
+    private val idCounter = AtomicInteger(2000)
+    private var lastNotificationId: Int = -1
 
     fun ensureChannel(context: Context) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            val manager = context.getSystemService(NotificationManager::class.java)
+            // Hapus channel lama yang silent agar tidak dipakai lagi
+            manager.deleteNotificationChannel(OLD_CHANNEL_ID)
+
+            val defaultSound = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION)
+            val audioAttrs = AudioAttributes.Builder()
+                .setUsage(AudioAttributes.USAGE_NOTIFICATION)
+                .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                .build()
+
             val channel = NotificationChannel(
                 CHANNEL_ID,
-                "Navigasi Huawei Band 10",
+                "Navigasi Band 10 (Alert)",
                 NotificationManager.IMPORTANCE_HIGH
             ).apply {
-                description = "Meneruskan instruksi arah Google Maps ke Huawei Band 10"
-                enableVibration(false)
-                setSound(null, null)
+                description = "Meneruskan instruksi arah Google Maps & Waze ke Huawei Band 10"
+                enableVibration(true)
+                vibrationPattern = longArrayOf(0, 120)
+                setSound(defaultSound, audioAttrs)
+                setShowBadge(true)
             }
-            val manager = context.getSystemService(NotificationManager::class.java)
             manager.createNotificationChannel(channel)
         }
     }
@@ -62,8 +79,10 @@ object BandNotifier {
 
         val manager = NotificationManagerCompat.from(context)
 
-        // Cancel dulu agar Huawei Health menganggap ini notifikasi baru & menggetarkan Band 10
-        manager.cancel(NAV_NOTIFICATION_ID)
+        // Gunakan ID baru setiap kali kirim agar Huawei Health selalu menganggapnya pesan baru
+        val previousId = lastNotificationId
+        val newId = idCounter.incrementAndGet()
+        lastNotificationId = newId
 
         val notification = NotificationCompat.Builder(context, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_nav_arrow)
@@ -72,13 +91,20 @@ object BandNotifier {
             .setStyle(NotificationCompat.BigTextStyle().bigText(body))
             .setPriority(NotificationCompat.PRIORITY_HIGH)
             .setCategory(NotificationCompat.CATEGORY_MESSAGE)
+            .setDefaults(NotificationCompat.DEFAULT_ALL)
+            .setWhen(System.currentTimeMillis())
+            .setShowWhen(true)
             .setAutoCancel(true)
             .setOngoing(false)
             .setOnlyAlertOnce(false)
             .setContentIntent(pendingIntent)
             .build()
 
-        manager.notify(NAV_NOTIFICATION_ID, notification)
+        manager.notify(newId, notification)
+
+        if (previousId != -1 && previousId != newId) {
+            manager.cancel(previousId)
+        }
 
         val timeStr = SimpleDateFormat("HH:mm:ss", Locale.getDefault()).format(Date())
         NavPrefs.saveLastNavigation(context, title, body, timeStr)
@@ -97,6 +123,9 @@ object BandNotifier {
     }
 
     fun clear(context: Context) {
-        NotificationManagerCompat.from(context).cancel(NAV_NOTIFICATION_ID)
+        if (lastNotificationId != -1) {
+            NotificationManagerCompat.from(context).cancel(lastNotificationId)
+            lastNotificationId = -1
+        }
     }
 }
