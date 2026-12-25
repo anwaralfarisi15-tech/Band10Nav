@@ -68,7 +68,16 @@
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="14dp"
-                    android:text="Tes Kirim ke Huawei Band 10"
+                    android:text="Tes Kirim Sekarang"
+                    app:cornerRadius="12dp" />
+
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/btnTestDelayed"
+                    style="@style/Widget.Material3.Button.TonalButton"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="8dp"
+                    android:text="Tes Tunda 5 Detik (Kunci Layar HP)"
                     app:cornerRadius="12dp" />
             </LinearLayout>
         </com.google.android.material.card.MaterialCardView>
@@ -225,9 +234,18 @@
                     android:layout_height="wrap_content"
                     android:layout_marginTop="8dp"
                     android:lineSpacingExtra="4dp"
-                    android:text="1. Buka aplikasi Huawei Health.\n2. Masuk ke Perangkat → Huawei Band 10 → Notifikasi.\n3. Aktifkan notifikasi untuk aplikasi Band10 Nav.\n4. (Opsional) Matikan notifikasi Google Maps di Huawei Health agar tidak dobel.\n5. Klik tombol Tes di atas untuk memastikan getaran muncul di Band 10."
+                    android:text="1. Buka aplikasi Huawei Health.\n2. Masuk ke Perangkat → Huawei Band 10 → Notifikasi.\n3. Aktifkan notifikasi untuk aplikasi Band10 Nav.\n4. Matikan opsi 'Bisukan notifikasi saat menggunakan ponsel' agar notifikasi tetap masuk meski layar HP menyala.\n5. Klik 'Tes Tunda 5 Detik' lalu kunci layar HP untuk memastikan getaran masuk ke Band 10."
                     android:textColor="@color/text_secondary"
                     android:textSize="13sp" />
+
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/btnOpenHuaweiHealth"
+                    style="@style/Widget.Material3.Button.OutlinedButton"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="12dp"
+                    android:text="Buka Huawei Health"
+                    app:cornerRadius="10dp" />
             </LinearLayout>
         </com.google.android.material.card.MaterialCardView>
 
