@@ -10,6 +10,7 @@ import android.os.Build
 import android.os.Bundle
 import android.os.CountDownTimer
 import android.provider.Settings
+import android.service.notification.NotificationListenerService
 import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
@@ -167,13 +168,28 @@ class MainActivity : AppCompatActivity() {
         val listenerGranted = isNotificationListenerEnabled()
         val notifGranted = BandNotifier.hasNotificationPermission(this)
 
-        binding.tvListenerStatus.text = if (listenerGranted) {
-            "Aktif (Siap membaca Google Maps & Waze)"
-        } else {
-            "Belum aktif — klik tombol di bawah"
+        if (listenerGranted && !MapsNotificationListener.isConnected) {
+            try {
+                NotificationListenerService.requestRebind(
+                    ComponentName(this, MapsNotificationListener::class.java)
+                )
+            } catch (_: Throwable) {
+            }
+        }
+
+        binding.tvListenerStatus.text = when {
+            listenerGranted && MapsNotificationListener.isConnected ->
+                "🟢 Aktif & Terhubung (Siap baca Google Maps & Waze)"
+            listenerGranted ->
+                "🟡 Izin aktif, menyambung ulang service... (jika tetap kuning, matikan & nyalakan ulang izin)"
+            else ->
+                "🔴 Belum aktif — klik tombol di bawah"
         }
         binding.tvListenerStatus.setTextColor(
-            ContextCompat.getColor(this, if (listenerGranted) R.color.status_ok else R.color.status_warn)
+            ContextCompat.getColor(
+                this,
+                if (listenerGranted && MapsNotificationListener.isConnected) R.color.status_ok else R.color.status_warn
+            )
         )
         binding.btnGrantListener.text = if (listenerGranted) "Buka Pengaturan Akses" else "Aktifkan Akses Notifikasi"
 
@@ -193,6 +209,7 @@ class MainActivity : AppCompatActivity() {
         val title = NavPrefs.getLastTitle(this)
         val body = NavPrefs.getLastBody(this)
         val time = NavPrefs.getLastTime(this)
+        val debug = NavPrefs.getLastDebug(this)
 
         if (title.isEmpty()) {
             binding.tvPreviewTitle.text = "🧭 Belum ada navigasi aktif"
@@ -202,6 +219,12 @@ class MainActivity : AppCompatActivity() {
             binding.tvPreviewTitle.text = title
             binding.tvPreviewBody.text = body
             binding.tvPreviewTime.text = "Terakhir dikirim: $time"
+        }
+
+        binding.tvDebugLog.text = if (debug.isEmpty()) {
+            "Log Maps: Menunggu notifikasi dari Google Maps / Waze..."
+        } else {
+            "Log Maps: $debug"
         }
     }
 
