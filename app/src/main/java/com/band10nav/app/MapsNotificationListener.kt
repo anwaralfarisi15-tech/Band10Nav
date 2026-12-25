@@ -95,7 +95,7 @@ class MapsNotificationListener : NotificationListenerService() {
         }
 
         if (shouldSend) {
-            val sent = BandNotifier.sendNavigation(this, parsed.title, parsed.body)
+            val sent = BandNotifier.sendNavigation(this, parsed.title, parsed.body, parsed.direction)
             if (sent) {
                 lastManeuverKey = parsed.maneuverKey
                 lastSentTimeMs = now
