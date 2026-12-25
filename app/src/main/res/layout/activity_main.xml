@@ -132,6 +132,15 @@
                     android:text=""
                     android:textColor="#8FA0B5"
                     android:textSize="12sp" />
+
+                <TextView
+                    android:id="@+id/tvDebugLog"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="6dp"
+                    android:text="Log Maps: Menunggu notifikasi dari Google Maps / Waze..."
+                    android:textColor="#94A3B8"
+                    android:textSize="11sp" />
             </LinearLayout>
         </com.google.android.material.card.MaterialCardView>
 
