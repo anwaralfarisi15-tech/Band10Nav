@@ -1,7 +1,12 @@
 package com.band10nav.app
 
 import android.app.Notification
-import android.os.Bundle
+import android.content.Context
+import android.view.View
+import android.view.ViewGroup
+import android.widget.FrameLayout
+import android.widget.RemoteViews
+import android.widget.TextView
 import java.util.Locale
 
 data class ParsedNavigation(
@@ -9,7 +14,8 @@ data class ParsedNavigation(
     val title: String,
     val body: String,
     val maneuverKey: String,
-    val distanceMeters: Int
+    val distanceMeters: Int,
+    val rawSummary: String
 )
 
 object DirectionParser {
@@ -19,43 +25,29 @@ object DirectionParser {
         RegexOption.IGNORE_CASE
     )
 
-    fun parse(extras: Bundle): ParsedNavigation? {
-        val rawTitle = extras.getCharSequence(Notification.EXTRA_TITLE)?.toString()?.trim().orEmpty()
-        val rawBigTitle = extras.getCharSequence(Notification.EXTRA_TITLE_BIG)?.toString()?.trim().orEmpty()
-        val rawText = extras.getCharSequence(Notification.EXTRA_TEXT)?.toString()?.trim().orEmpty()
-        val rawBigText = extras.getCharSequence(Notification.EXTRA_BIG_TEXT)?.toString()?.trim().orEmpty()
-        val rawSubText = extras.getCharSequence(Notification.EXTRA_SUB_TEXT)?.toString()?.trim().orEmpty()
+    fun parse(context: Context, packageName: String, notification: Notification): ParsedNavigation? {
+        val parts = extractAllTexts(context, packageName, notification)
+        if (parts.isEmpty()) return null
 
-        val primary = when {
-            rawTitle.isNotEmpty() -> rawTitle
-            rawBigTitle.isNotEmpty() -> rawBigTitle
-            else -> ""
-        }
-
-        val secondary = when {
-            rawBigText.isNotEmpty() -> rawBigText
-            rawText.isNotEmpty() -> rawText
-            else -> ""
-        }
-
-        val combined = listOf(primary, secondary, rawSubText)
-            .filter { it.isNotEmpty() }
-            .joinToString(" ")
-
-        if (combined.isBlank()) return null
-
-        // Abaikan notifikasi non-navigasi (mis. "Mencari GPS...", "Downloading...")
+        val combined = parts.joinToString(" • ")
         val lower = combined.lowercase(Locale.ROOT)
+
+        // Abaikan notifikasi non-navigasi
         if (lower.contains("searching for gps") ||
             lower.contains("mencari gps") ||
-            lower.contains("download") ||
-            lower.contains("mengunduh")
+            lower.contains("downloading") ||
+            lower.contains("mengunduh") ||
+            lower.contains("offline map") ||
+            lower.contains("peta offline")
         ) {
             return null
         }
 
+        val primary = parts.firstOrNull().orEmpty()
+        val secondary = parts.drop(1).joinToString(" • ")
+
         val arrow = detectArrow(lower)
-        val distanceMatch = DISTANCE_REGEX.find(primary) ?: DISTANCE_REGEX.find(secondary)
+        val distanceMatch = parts.firstNotNullOfOrNull { DISTANCE_REGEX.find(it) }
         val distanceText = distanceMatch?.value?.trim().orEmpty()
         val distanceMeters = parseDistanceMeters(distanceMatch)
 
@@ -65,22 +57,17 @@ object DirectionParser {
             "$arrow ${primary.take(24).ifEmpty { "Navigasi" }}"
         }
 
-        val detailParts = mutableListOf<String>()
-        if (primary.isNotEmpty() && !primary.equals(distanceText, ignoreCase = true)) {
-            detailParts.add(primary)
-        }
-        if (secondary.isNotEmpty() && secondary != primary) {
-            detailParts.add(secondary)
-        }
-        if (rawSubText.isNotEmpty() && !detailParts.any { it.contains(rawSubText, ignoreCase = true) }) {
-            detailParts.add(rawSubText)
-        }
+        val detailParts = parts
+            .filter { !it.equals(distanceText, ignoreCase = true) }
+            .distinct()
 
-        val bandBody = detailParts.joinToString(" • ").ifEmpty { "Ikuti rute" }.take(120)
+        val bandBody = detailParts
+            .joinToString(" • ")
+            .ifEmpty { secondary.ifEmpty { primary.ifEmpty { "Ikuti rute" } } }
+            .take(120)
 
-        // Normalisasi kunci manuver (hapus angka jarak agar tidak dianggap belokan baru tiap 10 meter)
         val normalizedInstruction = DISTANCE_REGEX.replace(
-            "$primary $secondary".lowercase(Locale.ROOT),
+            detailParts.take(2).joinToString(" ").lowercase(Locale.ROOT),
             ""
         ).replace(Regex("""\s+"""), " ").trim()
 
@@ -91,8 +78,129 @@ object DirectionParser {
             title = bandTitle,
             body = bandBody,
             maneuverKey = maneuverKey,
-            distanceMeters = distanceMeters
+            distanceMeters = distanceMeters,
+            rawSummary = combined.take(160)
         )
+    }
+
+    /**
+     * Google Maps versi baru menaruh teks navigasi (jarak, nama jalan, ETA) di RemoteViews
+     * (contentView / bigContentView / headsUpContentView), bukan hanya di Notification.extras.
+     * Fungsi ini mengekstrak teks dari extras, tickerText, DAN RemoteViews.
+     */
+    fun extractAllTexts(
+        context: Context,
+        packageName: String,
+        notification: Notification
+    ): List<String> {
+        val result = LinkedHashSet<String>()
+
+        fun addClean(cs: CharSequence?) {
+            val s = cs?.toString()?.replace(Regex("""\s+"""), " ")?.trim().orEmpty()
+            if (s.isNotEmpty() && !s.equals("Exit navigation", true) && !s.equals("Keluar dari navigasi", true)) {
+                result.add(s)
+            }
+        }
+
+        val extras = notification.extras
+        if (extras != null) {
+            addClean(extras.getCharSequence(Notification.EXTRA_TITLE))
+            addClean(extras.getCharSequence(Notification.EXTRA_TITLE_BIG))
+            addClean(extras.getCharSequence(Notification.EXTRA_TEXT))
+            addClean(extras.getCharSequence(Notification.EXTRA_BIG_TEXT))
+            addClean(extras.getCharSequence(Notification.EXTRA_SUB_TEXT))
+            addClean(extras.getCharSequence(Notification.EXTRA_INFO_TEXT))
+            extras.getCharSequenceArray(Notification.EXTRA_TEXT_LINES)?.forEach { addClean(it) }
+        }
+
+        addClean(notification.tickerText)
+
+        // Ekstrak dari RemoteViews (bigContentView, contentView, headsUpContentView)
+        @Suppress("DEPRECATION")
+        val remoteViewsList = listOfNotNull(
+            notification.bigContentView,
+            notification.contentView,
+            notification.headsUpContentView
+        )
+
+        for (rv in remoteViewsList) {
+            extractFromRemoteViewsReflection(rv).forEach { addClean(it) }
+            extractFromRemoteViewsInflate(context, packageName, rv).forEach { addClean(it) }
+        }
+
+        return result.toList()
+    }
+
+    private fun extractFromRemoteViewsReflection(rv: RemoteViews): List<String> {
+        val texts = mutableListOf<String>()
+        try {
+            val actionsField = rv.javaClass.getDeclaredField("mActions")
+            actionsField.isAccessible = true
+            val actions = actionsField.get(rv) as? List<*> ?: return texts
+
+            for (action in actions) {
+                if (action == null) continue
+                try {
+                    val methodField = findField(action.javaClass, "methodName") ?: continue
+                    methodField.isAccessible = true
+                    val methodName = methodField.get(action) as? String ?: continue
+                    if (methodName == "setText") {
+                        val valueField = findField(action.javaClass, "value") ?: continue
+                        valueField.isAccessible = true
+                        val value = valueField.get(action)
+                        if (value is CharSequence && value.isNotBlank()) {
+                            texts.add(value.toString())
+                        }
+                    }
+                } catch (_: Throwable) {
+                }
+            }
+        } catch (_: Throwable) {
+        }
+        return texts
+    }
+
+    private fun findField(clazz: Class<*>, name: String): java.lang.reflect.Field? {
+        var current: Class<*>? = clazz
+        while (current != null && current != Any::class.java) {
+            try {
+                return current.getDeclaredField(name)
+            } catch (_: NoSuchFieldException) {
+                current = current.superclass
+            }
+        }
+        return null
+    }
+
+    private fun extractFromRemoteViewsInflate(
+        context: Context,
+        packageName: String,
+        rv: RemoteViews
+    ): List<String> {
+        val texts = mutableListOf<String>()
+        try {
+            val pkgContext = context.createPackageContext(
+                packageName,
+                Context.CONTEXT_IGNORE_SECURITY
+            )
+            val container = FrameLayout(pkgContext)
+            val inflated = rv.apply(pkgContext, container)
+            collectTextViews(inflated, texts)
+        } catch (_: Throwable) {
+        }
+        return texts
+    }
+
+    private fun collectTextViews(view: View?, out: MutableList<String>) {
+        if (view == null) return
+        if (view is TextView) {
+            val t = view.text?.toString()?.trim().orEmpty()
+            if (t.isNotEmpty()) out.add(t)
+        } else if (view is ViewGroup) {
+            for (i in 0 until view.childCount) {
+                collectTextViews(view.getChildAt(i), out)
+            }
+        }
     }
 
     private fun detectArrow(lower: String): String {
