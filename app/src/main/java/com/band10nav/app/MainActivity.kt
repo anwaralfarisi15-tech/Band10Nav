@@ -8,6 +8,7 @@ import android.content.Intent
 import android.content.IntentFilter
 import android.os.Build
 import android.os.Bundle
+import android.os.CountDownTimer
 import android.provider.Settings
 import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
@@ -18,6 +19,7 @@ import com.band10nav.app.databinding.ActivityMainBinding
 class MainActivity : AppCompatActivity() {
 
     private lateinit var binding: ActivityMainBinding
+    private var delayedTestTimer: CountDownTimer? = null
 
     private val requestNotifPermission = registerForActivityResult(
         ActivityResultContracts.RequestPermission()
@@ -25,7 +27,11 @@ class MainActivity : AppCompatActivity() {
         if (granted) {
             Toast.makeText(this, "Izin notifikasi aktif", Toast.LENGTH_SHORT).show()
         } else {
-            Toast.makeText(this, "Izin notifikasi dibutuhkan agar arah bisa dikirim ke Band 10", Toast.LENGTH_LONG).show()
+            Toast.makeText(
+                this,
+                "Izin notifikasi dibutuhkan agar arah bisa dikirim ke Band 10",
+                Toast.LENGTH_LONG
+            ).show()
         }
         refreshStatus()
     }
@@ -67,6 +73,11 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    override fun onDestroy() {
+        super.onDestroy()
+        delayedTestTimer?.cancel()
+    }
+
     private fun setupControls() {
         binding.switchEnableNav.isChecked = NavPrefs.isEnabled(this)
         binding.switchEnableNav.setOnCheckedChangeListener { _, isChecked ->
@@ -94,16 +105,62 @@ class MainActivity : AppCompatActivity() {
         }
 
         binding.btnTestNav.setOnClickListener {
-            if (!BandNotifier.hasNotificationPermission(this)) {
-                Toast.makeText(this, "Aktifkan izin kirim notifikasi dulu ya", Toast.LENGTH_SHORT).show()
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                    requestNotifPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
-                }
-                return@setOnClickListener
-            }
+            if (!ensureNotifPermissionOrAsk()) return@setOnClickListener
             BandNotifier.sendTest(this)
-            Toast.makeText(this, "Notifikasi tes dikirim! Cek Huawei Band 10 kamu.", Toast.LENGTH_SHORT).show()
+            Toast.makeText(
+                this,
+                "Notifikasi tes dikirim! Jika Band 10 tidak bergetar, coba tombol Tes Tunda 5 Detik.",
+                Toast.LENGTH_LONG
+            ).show()
         }
+
+        binding.btnTestDelayed.setOnClickListener {
+            if (!ensureNotifPermissionOrAsk()) return@setOnClickListener
+            delayedTestTimer?.cancel()
+            binding.btnTestDelayed.isEnabled = false
+            Toast.makeText(
+                this,
+                "Segera kunci/matikan layar HP sekarang! Notifikasi dikirim dalam 5 detik.",
+                Toast.LENGTH_LONG
+            ).show()
+
+            delayedTestTimer = object : CountDownTimer(5_000L, 1_000L) {
+                override fun onTick(millisUntilFinished: Long) {
+                    val sec = (millisUntilFinished / 1_000L) + 1
+                    binding.btnTestDelayed.text = "Kunci layar HP... ($sec dtk)"
+                }
+
+                override fun onFinish() {
+                    BandNotifier.sendTest(applicationContext)
+                    binding.btnTestDelayed.isEnabled = true
+                    binding.btnTestDelayed.text = "Tes Tunda 5 Detik (Kunci Layar HP)"
+                }
+            }.start()
+        }
+
+        binding.btnOpenHuaweiHealth.setOnClickListener {
+            val launchIntent = packageManager.getLaunchIntentForPackage("com.huawei.health")
+            if (launchIntent != null) {
+                startActivity(launchIntent)
+            } else {
+                Toast.makeText(
+                    this,
+                    "Aplikasi Huawei Health tidak ditemukan di HP ini.",
+                    Toast.LENGTH_SHORT
+                ).show()
+            }
+        }
+    }
+
+    private fun ensureNotifPermissionOrAsk(): Boolean {
+        if (!BandNotifier.hasNotificationPermission(this)) {
+            Toast.makeText(this, "Aktifkan izin kirim notifikasi dulu ya", Toast.LENGTH_SHORT).show()
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                requestNotifPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
+            }
+            return false
+        }
+        return true
     }
 
     private fun refreshStatus() {
