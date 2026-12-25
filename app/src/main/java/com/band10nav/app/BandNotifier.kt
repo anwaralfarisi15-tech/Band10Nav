@@ -7,6 +7,11 @@ import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.Paint
+import android.graphics.Typeface
 import android.media.AudioAttributes
 import android.media.RingtoneManager
 import android.os.Build
@@ -28,7 +33,6 @@ object BandNotifier {
     fun ensureChannel(context: Context) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             val manager = context.getSystemService(NotificationManager::class.java)
-            // Hapus channel lama yang silent agar tidak dipakai lagi
             manager.deleteNotificationChannel(OLD_CHANNEL_ID)
 
             val defaultSound = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION)
@@ -63,7 +67,12 @@ object BandNotifier {
         }
     }
 
-    fun sendNavigation(context: Context, title: String, body: String): Boolean {
+    fun sendNavigation(
+        context: Context,
+        title: String,
+        body: String,
+        direction: TurnDirection = TurnDirection.DEFAULT
+    ): Boolean {
         if (!hasNotificationPermission(context)) return false
         ensureChannel(context)
 
@@ -79,13 +88,15 @@ object BandNotifier {
 
         val manager = NotificationManagerCompat.from(context)
 
-        // Gunakan ID baru setiap kali kirim agar Huawei Health selalu menganggapnya pesan baru
         val previousId = lastNotificationId
         val newId = idCounter.incrementAndGet()
         lastNotificationId = newId
 
+        val largeIcon = createDirectionBitmap(direction)
+
         val notification = NotificationCompat.Builder(context, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_nav_arrow)
+            .setLargeIcon(largeIcon)
             .setContentTitle(title)
             .setContentText(body)
             .setStyle(NotificationCompat.BigTextStyle().bigText(body))
@@ -114,11 +125,38 @@ object BandNotifier {
         return true
     }
 
+    private fun createDirectionBitmap(direction: TurnDirection): Bitmap {
+        val size = 128
+        val bitmap = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(bitmap)
+
+        val bgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = when (direction) {
+                TurnDirection.ARRIVE -> Color.parseColor("#16A34A")
+                TurnDirection.UTURN, TurnDirection.ROUNDABOUT -> Color.parseColor("#D97706")
+                else -> Color.parseColor("#0066CC")
+            }
+        }
+        canvas.drawCircle(size / 2f, size / 2f, size / 2f, bgPaint)
+
+        val textPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.WHITE
+            textSize = 68f
+            typeface = Typeface.DEFAULT_BOLD
+            textAlign = Paint.Align.CENTER
+        }
+        val yPos = (size / 2f) - ((textPaint.descent() + textPaint.ascent()) / 2f)
+        canvas.drawText(direction.symbol, size / 2f, yPos, textPaint)
+
+        return bitmap
+    }
+
     fun sendTest(context: Context): Boolean {
         return sendNavigation(
             context = context,
-            title = "➡️ 150 m",
-            body = "Belok kanan ke Jl. Sudirman • 12 mnt (4,2 km)"
+            title = "→ KANAN • 150 m",
+            body = "Belok kanan ke Jl. Sudirman • 12 mnt (4,2 km)",
+            direction = TurnDirection.RIGHT
         )
     }
 
