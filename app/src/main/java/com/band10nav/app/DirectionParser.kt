@@ -10,6 +10,7 @@ import android.widget.TextView
 import java.util.Locale
 
 data class ParsedNavigation(
+    val direction: TurnDirection,
     val arrow: String,
     val title: String,
     val body: String,
@@ -17,6 +18,18 @@ data class ParsedNavigation(
     val distanceMeters: Int,
     val rawSummary: String
 )
+
+enum class TurnDirection(val symbol: String, val label: String) {
+    LEFT("←", "KIRI"),
+    RIGHT("→", "KANAN"),
+    SLIGHT_LEFT("↖", "AGAK KIRI"),
+    SLIGHT_RIGHT("↗", "AGAK KANAN"),
+    STRAIGHT("↑", "LURUS"),
+    UTURN("↺", "PUTAR BALIK"),
+    ROUNDABOUT("↻", "BUNDARAN"),
+    ARRIVE("★", "TIBA"),
+    DEFAULT("▲", "ARAH")
+}
 
 object DirectionParser {
 
@@ -46,15 +59,16 @@ object DirectionParser {
         val primary = parts.firstOrNull().orEmpty()
         val secondary = parts.drop(1).joinToString(" • ")
 
-        val arrow = detectArrow(lower)
+        val direction = detectDirection(lower)
+        val arrow = "${direction.symbol} ${direction.label}"
         val distanceMatch = parts.firstNotNullOfOrNull { DISTANCE_REGEX.find(it) }
         val distanceText = distanceMatch?.value?.trim().orEmpty()
         val distanceMeters = parseDistanceMeters(distanceMatch)
 
         val bandTitle = if (distanceText.isNotEmpty()) {
-            "$arrow $distanceText"
+            "$arrow • $distanceText"
         } else {
-            "$arrow ${primary.take(24).ifEmpty { "Navigasi" }}"
+            "$arrow • ${primary.take(20).ifEmpty { "Navigasi" }}"
         }
 
         val detailParts = parts
@@ -74,6 +88,7 @@ object DirectionParser {
         val maneuverKey = "$arrow|$normalizedInstruction"
 
         return ParsedNavigation(
+            direction = direction,
             arrow = arrow,
             title = bandTitle,
             body = bandBody,
@@ -203,39 +218,40 @@ object DirectionParser {
         }
     }
 
-    private fun detectArrow(lower: String): String {
+    private fun detectDirection(lower: String): TurnDirection {
         return when {
             lower.contains("putar balik") || lower.contains("u-turn") ||
-                lower.contains("make a u") || lower.contains("bundaran") ||
-                lower.contains("roundabout") -> "🔄"
+                lower.contains("make a u") -> TurnDirection.UTURN
+
+            lower.contains("bundaran") || lower.contains("roundabout") -> TurnDirection.ROUNDABOUT
 
             lower.contains("tiba") || lower.contains("sampai") ||
                 lower.contains("arrive") || lower.contains("destination") ||
-                lower.contains("tujuan") -> "🏁"
+                lower.contains("tujuan") -> TurnDirection.ARRIVE
 
             lower.contains("agak ke kiri") || lower.contains("tetap di kiri") ||
                 lower.contains("slight left") || lower.contains("keep left") ||
-                lower.contains("bear left") -> "↖️"
+                lower.contains("bear left") -> TurnDirection.SLIGHT_LEFT
 
             lower.contains("agak ke kanan") || lower.contains("tetap di kanan") ||
                 lower.contains("slight right") || lower.contains("keep right") ||
-                lower.contains("bear right") -> "↗️"
+                lower.contains("bear right") -> TurnDirection.SLIGHT_RIGHT
 
             lower.contains("belok kiri") || lower.contains("ke kiri") ||
                 lower.contains("turn left") || lower.contains("sharp left") ||
                 lower.contains("left onto") || lower.contains("left toward") ||
-                lower.contains("kiri ke") -> "⬅️"
+                lower.contains("kiri ke") -> TurnDirection.LEFT
 
             lower.contains("belok kanan") || lower.contains("ke kanan") ||
                 lower.contains("turn right") || lower.contains("sharp right") ||
                 lower.contains("right onto") || lower.contains("right toward") ||
-                lower.contains("kanan ke") -> "➡️"
+                lower.contains("kanan ke") -> TurnDirection.RIGHT
 
             lower.contains("lurus") || lower.contains("lanjut") ||
                 lower.contains("continue") || lower.contains("straight") ||
-                lower.contains("head ") || lower.contains("menuju") -> "⬆️"
+                lower.contains("head ") || lower.contains("menuju") -> TurnDirection.STRAIGHT
 
-            else -> "🧭"
+            else -> TurnDirection.DEFAULT
         }
     }
 
