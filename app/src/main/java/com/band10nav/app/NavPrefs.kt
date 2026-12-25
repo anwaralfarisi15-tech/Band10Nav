@@ -9,6 +9,7 @@ object NavPrefs {
     private const val KEY_LAST_TITLE = "last_title"
     private const val KEY_LAST_BODY = "last_body"
     private const val KEY_LAST_TIME = "last_time"
+    private const val KEY_LAST_DEBUG = "last_debug"
 
     const val ACTION_NAV_UPDATED = "com.band10nav.app.NAV_UPDATED"
 
@@ -37,6 +38,12 @@ object NavPrefs {
             .apply()
     }
 
+    fun saveLastDebug(context: Context, debugText: String) {
+        prefs(context).edit()
+            .putString(KEY_LAST_DEBUG, debugText)
+            .apply()
+    }
+
     fun getLastTitle(context: Context): String =
         prefs(context).getString(KEY_LAST_TITLE, "") ?: ""
 
@@ -45,4 +52,7 @@ object NavPrefs {
 
     fun getLastTime(context: Context): String =
         prefs(context).getString(KEY_LAST_TIME, "") ?: ""
+
+    fun getLastDebug(context: Context): String =
+        prefs(context).getString(KEY_LAST_DEBUG, "") ?: ""
 }
